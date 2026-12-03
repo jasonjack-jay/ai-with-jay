@@ -38,12 +38,12 @@ export async function writeBackendPage(docs: RawDoc[], state: WatchState, path: 
 <div><h2>What a vote does</h2><ol class="steps">
 <li>The page sends <code>POST /polls/&lt;id&gt;/vote</code> with <code>{"option":"&lt;id&gt;"}</code>. Nothing else: no cookie, no name, no browser id.</li>
 <li>The service (<code>CastVote</code> command) checks the poll is open and the option exists.</li>
-<li>Firestore adds 1 to that option's count in one atomic step. No record of the vote itself is written, so there is no time of vote to look up either.</li>
+<li>Firestore adds 1 to that option's count in one atomic step. No record of the vote itself is written.</li>
 <li>The page remembers, in the voter's own browser only, that it has voted, and shows the totals.</li></ol></div>
 <div><h2>What is not kept</h2><dl class="facts">
 <dt>IP addresses</dt><dd>Not stored. Cloud Run's request log for this service, which would record them, is switched off by a logging exclusion. Google's front door still sees them in passing, as it does for every site it serves.</dd>
 <dt>Who voted</dt><dd>Never sent, so it can't be kept.</dd>
-<dt>When each vote came in</dt><dd>Not stored. Firestore's own "last changed" time on the poll document (above) is the only clock.</dd>
+<dt>When each vote came in</dt><dd>Not stored as such. But Firestore records when the poll document last changed (above), and keeps earlier versions for one hour, so someone with access to this database could tell roughly when recent votes arrived. Never who cast them.</dd>
 <dt>The code</dt><dd>Public: github.com/jasonjack-jay/ai-with-jay, folder <code>poll/</code>.</dd></dl></div>
 </div></section>
 <section><div class="wrap split">

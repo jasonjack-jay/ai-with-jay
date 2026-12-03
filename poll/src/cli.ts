@@ -143,7 +143,8 @@ async function main(argv: string[]): Promise<number> {
     }
     case "watch": {
       const r = await m.send(new RunWatch(new Date(), rest.includes("--dry-run")));
-      console.log(`telegram ${r.telegram ? "sent" : "not due"}, email ${r.email ? "sent" : "not due"}`);
+      const did = rest.includes("--dry-run") ? "would send" : "sent";
+      console.log(`telegram ${r.telegram ? did : "not due"}, email ${r.email ? did : "not due"}`);
       return 0;
     }
     case "reviewed": {

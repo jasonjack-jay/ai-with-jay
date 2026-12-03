@@ -25,6 +25,8 @@ export const londonDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZon
 const londonHour = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(d));
 const londonTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", weekday: "short" }).format(new Date(iso));
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Bold capitals, as Jay asked, except `commands`, which stay as typed (in code style) so they still work.
+const shout = (text: string) => `<b>${text.split("`").map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : esc(part.toUpperCase()))).join("")}</b>`;
 const totalsOf = (polls: Poll[]) => Object.fromEntries(polls.map((p) => [p.id, { ...p.counts }]));
 const same = (a?: object, b?: object) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 const sum = (t?: Record<string, Record<string, number>>) => Object.values(t ?? {}).reduce((n, c) => n + Object.values(c).reduce((a, b) => a + b, 0), 0);
@@ -52,11 +54,11 @@ export function decide(state: WatchState, polls: Poll[], now: Date): Outgoing {
   if (!same(totals, state.telegramTotals) && telegramDue) {
     const newVotes = sum(totals) - sum(state.telegramTotals);
     const head = `AI with Jay polls: ${newVotes} new vote${newVotes === 1 ? "" : "s"}${state.lastTelegramAt ? ` since ${londonTime(state.lastTelegramAt)}` : ""}`;
-    out.telegramHtml = `<b>${esc([head, ...lines(polls, state.telegramTotals), ...reminder].join("\n\n").toUpperCase())}</b>`;
+    out.telegramHtml = shout([head, ...lines(polls, state.telegramTotals), ...reminder].join("\n\n"));
     next.telegramTotals = totals;
     next.lastTelegramAt = now.toISOString();
   } else if (!state.designReviewed && state.lastReminderDay !== londonDay(now) && londonHour(now) >= 7) {
-    out.telegramHtml = `<b>${esc(REMINDER.toUpperCase())}</b>`;
+    out.telegramHtml = shout(REMINDER);
   }
   if (out.telegramHtml && !state.designReviewed) next.lastReminderDay = londonDay(now);
 

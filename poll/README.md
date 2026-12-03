@@ -11,7 +11,7 @@ can check what a vote does.
 2. The poll service (`src/server.ts`, running on Google Cloud Run in London) checks that the poll is open and
    the option exists (`CastVote` in `src/polls.ts`).
 3. The database (Google Firestore) adds 1 to that option's count in one step. No record of the vote itself is
-   written, so there is no voter and no time of voting to look up.
+   written, so there is no voter to look up.
 4. Your browser remembers that you voted, on your own machine only, so it can show you the totals.
 
 ## What is stored
@@ -25,6 +25,9 @@ is all (see the top of `src/polls.ts`).
   switched off for this service by a logging exclusion (`aiwj-poll-no-request-logs`). Google's front door
   still sees addresses in passing, as it does for every site it serves.
 - **Who you are.** It is never sent, so it can't be kept.
+- **When you voted**, not as such. Firestore does record when a poll's document last changed, and keeps
+  earlier versions for one hour, so someone with access to the database could tell roughly when recent votes
+  arrived, though never who cast them.
 
 ## The honest limits
 
