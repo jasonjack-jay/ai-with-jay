@@ -1,0 +1,12 @@
+{
+  "name": "@garkpit/aiwj-poll",
+  "private": true,
+  "type": "module",
+  "description": "Anonymous polls for the AI with Jay pages: a tiny Cloud Run service, Firestore counts, a CLI and an hourly watcher.",
+  "scripts": {
+    "check": "tsc --noEmit -p . && bun test",
+    "serve": "bun src/server.ts",
+    "poll": "bun src/cli.ts"
+  },
+  "devDependencies": { "@types/bun": "latest", "typescript": "^5.9.0" }
+}
