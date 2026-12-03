@@ -8,7 +8,7 @@
 //   open      whether votes are accepted
 // Nothing else. A vote adds 1 to one count. No voter id, no IP address, no cookie, no time of vote.
 import { Command, Query, createMediator, LoggingBehavior, type Mediator, type MediatorLogSink } from "../vendor/mediator/src/index";
-import { Firestore, decodeFields, type RawDoc } from "./firestore";
+import { Firestore, decodeFields, fieldPath, type RawDoc } from "./firestore";
 
 export interface PollOption {
   id: string;
@@ -62,7 +62,7 @@ export function firestoreStore(fs: Firestore): PollStore {
       await fs.update("polls", id, { open });
     },
     async addVote(id, optionId) {
-      await fs.increment("polls", id, `counts.${optionId}`);
+      await fs.increment("polls", id, fieldPath("counts", optionId));
     },
     raw: () => fs.list("polls"),
   };

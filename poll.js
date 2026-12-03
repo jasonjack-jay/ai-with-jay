@@ -19,6 +19,8 @@
 .aiwj-poll .aiwj-q + .aiwj-q { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line, currentColor); }
 .aiwj-poll button[aria-pressed="true"] { background: var(--accent, currentColor); color: var(--on-accent, inherit); }
 .aiwj-poll .aiwj-actions { margin-top: 1.25rem; }
+.aiwj-poll .aiwj-thanks { margin: 0 0 1.25rem; padding: .75rem 1rem; border-radius: 12px; font-weight: 700; background: color-mix(in oklab, var(--positive, var(--accent, currentColor)) 22%, transparent); }
+.aiwj-poll .aiwj-error { margin: .75rem 0 0; padding: .6rem .9rem; border-radius: 12px; font-weight: 600; background: color-mix(in oklab, var(--negative, currentColor) 22%, transparent); }
 .aiwj-poll .aiwj-send { font-weight: 700; background: var(--accent, currentColor); color: var(--on-accent, inherit); }
 .aiwj-poll button:disabled { opacity: .45; cursor: default; }
 .aiwj-poll .aiwj-send:disabled:hover { background: var(--accent, currentColor); }
@@ -51,8 +53,9 @@
     return part;
   }
 
-  function results(box, polls) {
-    box.replaceChildren(...polls.map((p) => bars(p, localStorage.getItem(key(p.id)))), el("p", { class: "aiwj-small" }, note));
+  function results(box, polls, thanks) {
+    const banner = thanks ? [el("p", { class: "aiwj-thanks", role: "status" }, "Thank you! Your answers are in. Here's how everyone has answered so far.")] : [];
+    box.replaceChildren(...banner, ...polls.map((p) => bars(p, localStorage.getItem(key(p.id)))), el("p", { class: "aiwj-small" }, note));
   }
 
   function ballot(box, polls, api) {
@@ -94,17 +97,19 @@
         }
       }
       if (failed.length) {
-        status.textContent = `Some answers didn't go through (${failed[0]}). Press Send again in a moment.`;
+        status.textContent = `Sorry, ${failed.length === 1 ? "one answer" : "some answers"} didn't go through (${failed[0]}). Press Send again in a moment.`;
+        status.className = "aiwj-error";
+        status.setAttribute("role", "alert");
         box.querySelectorAll(".aiwj-opts button").forEach((x) => (x.disabled = false));
         send.disabled = false;
         return;
       }
-      mount(box);
+      mount(box, true);
     });
     box.replaceChildren(...parts, el("div", { class: "aiwj-actions" }, send), status);
   }
 
-  async function mount(box) {
+  async function mount(box, thanks = false) {
     const ids = box.dataset.poll.split(",").map((s) => s.trim()).filter(Boolean), api = box.dataset.api?.replace(/\/$/, "");
     if (!box.childElementCount) box.replaceChildren(el("p", { class: "aiwj-small" }, "Loading the poll…"));
     try {
@@ -117,7 +122,7 @@
         }),
       );
       const done = polls.every((p) => !p.open || localStorage.getItem(key(p.id)));
-      done ? results(box, polls) : ballot(box, polls, api);
+      done ? results(box, polls, thanks) : ballot(box, polls, api);
     } catch (e) {
       box.replaceChildren(el("p", { class: "aiwj-small" }, `The poll couldn't load (${e.message}).`));
     }

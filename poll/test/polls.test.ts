@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CastVote, CreatePoll, GetPoll, ListPolls, PollError, SetPollOpen, memoryStore, pollMediator, type Poll } from "../src/polls";
 import { decide } from "../src/watch";
-import { decode, encode } from "../src/firestore";
+import { decode, encode, fieldPath } from "../src/firestore";
 
 const quiet = () => {
   const log = console.log;
@@ -34,6 +34,11 @@ describe("polls", () => {
 });
 
 describe("firestore values", () => {
+  test("field paths quote segments that are not plain names", () => {
+    expect(fieldPath("counts", "yes")).toBe("counts.yes");
+    expect(fieldPath("counts", "7")).toBe("counts.`7`");
+    expect(fieldPath("counts", "no_2")).toBe("counts.no_2");
+  });
   test("round trip", () => {
     const v = { q: "x", n: 3, open: true, options: [{ id: "a", label: "A" }], counts: { a: 0 } };
     expect(decode(encode(v))).toEqual(v);

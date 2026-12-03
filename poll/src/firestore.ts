@@ -72,6 +72,10 @@ export function decode(v: FsValue): unknown {
 }
 export const decodeFields = (f: Record<string, FsValue>) => Object.fromEntries(Object.entries(f).map(([k, x]) => [k, decode(x)]));
 
+/** Firestore field paths: a segment that is not a plain identifier (for example "7") must be in backticks. */
+export const fieldPath = (...segments: string[]) =>
+  segments.map((seg) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(seg) ? seg : "`" + seg.replace(/\\/g, "\\\\").replace(/`/g, "\\`") + "`")).join(".");
+
 export interface RawDoc {
   name: string;
   fields: Record<string, FsValue>;
