@@ -106,7 +106,9 @@ async function main(argv: string[]): Promise<number> {
   if (badFlag) return console.error(`unknown flag ${badFlag} for ${cmd}.\n\n${help(cmd)}`), 2;
 
   await loadEnv();
-  const m = pollMediator(firestoreStore(new Firestore(configFromEnv())), (mm) => registerWatch(mm, ports));
+  const m = pollMediator(firestoreStore(new Firestore(configFromEnv())), (mm) => registerWatch(mm, ports), (line, err) => {
+    if (err !== undefined || process.env.POLL_VERBOSE) console.error(line, err ?? "");
+  });
   switch (cmd) {
     case "list": {
       const polls = await m.send(new ListPolls(false));

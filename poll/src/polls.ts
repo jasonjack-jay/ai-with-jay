@@ -7,7 +7,7 @@
 //   counts    { <option id>: number of votes }
 //   open      whether votes are accepted
 // Nothing else. A vote adds 1 to one count. No voter id, no IP address, no cookie, no time of vote.
-import { Command, Query, createMediator, LoggingBehavior, type Mediator } from "../vendor/mediator/src/index";
+import { Command, Query, createMediator, LoggingBehavior, type Mediator, type MediatorLogSink } from "../vendor/mediator/src/index";
 import { Firestore, decodeFields, type RawDoc } from "./firestore";
 
 export interface PollOption {
@@ -115,9 +115,9 @@ export class SetPollOpen extends Command<Poll> {
   }
 }
 
-export function pollMediator(store: PollStore, extra: (m: Mediator) => void = () => {}): Mediator {
+export function pollMediator(store: PollStore, extra: (m: Mediator) => void = () => {}, logSink?: MediatorLogSink): Mediator {
   // LoggingBehavior writes only the request's name and duration, never its fields.
-  const m = createMediator({ behaviors: [new LoggingBehavior()] });
+  const m = createMediator({ behaviors: [new LoggingBehavior(logSink)] });
   const must = async (id: string) => {
     if (!ID.test(id)) throw new PollError("BAD_INPUT", "bad poll id");
     const p = await store.get(id);
