@@ -1,5 +1,6 @@
 // AI with Jay polls: the whole front end. Put <div class="aiwj-poll" data-poll="<id>" data-api="<service url>"></div>
-// in a page and load this script. What it sends: the option you pick, and nothing else. No cookies, no ids.
+// in a page and load this script (several questions: data-poll="<id>,<id>"). What it sends: the option you pick for each
+// question, one question per request, and nothing else. No cookies, no ids.
 // It remembers that you voted in this browser only (localStorage), so it can show you the totals.
 // Source and the service it talks to: https://github.com/jasonjack-jay/ai-with-jay/tree/main/poll
 (() => {
@@ -15,6 +16,12 @@
 .aiwj-poll .aiwj-row.aiwj-mine .aiwj-label { font-weight: 700; }
 .aiwj-poll .aiwj-n { text-align: right; font-variant-numeric: tabular-nums; }
 .aiwj-poll .aiwj-small { color: var(--muted, inherit); font-size: .85em; margin: .75rem 0 0; }
+.aiwj-poll .aiwj-q + .aiwj-q { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line, currentColor); }
+.aiwj-poll button[aria-pressed="true"] { background: var(--accent, currentColor); color: var(--on-accent, inherit); }
+.aiwj-poll .aiwj-actions { margin-top: 1.25rem; }
+.aiwj-poll .aiwj-send { font-weight: 700; background: var(--accent, currentColor); color: var(--on-accent, inherit); }
+.aiwj-poll button:disabled { opacity: .45; cursor: default; }
+.aiwj-poll .aiwj-send:disabled:hover { background: var(--accent, currentColor); }
 @media print { .aiwj-poll button { display: none; } }`;
   const style = document.createElement("style");
   style.textContent = css;
@@ -29,50 +36,88 @@
   const key = (id) => `aiwj-poll:${id}`;
   const note = "Anonymous: only your choice is sent. No cookies, no names, no IP addresses kept.";
 
-  function results(box, poll, mine) {
+  // A box can hold several questions: data-poll="<id>,<id>,…". Each question is its own counter on the
+  // server, so answers are never linked to each other. Results show only once every question is answered.
+  function bars(poll, mine) {
     const total = Object.values(poll.counts).reduce((a, b) => a + b, 0);
-    box.replaceChildren(el("h4", {}, poll.question));
+    const part = el("div", { class: "aiwj-q" }, el("h4", {}, poll.question));
     for (const o of poll.options) {
       const n = poll.counts[o.id] ?? 0;
       const bar = el("span");
       bar.style.width = `${total ? (100 * n) / total : 0}%`;
-      box.append(el("div", { class: `aiwj-row${o.id === mine ? " aiwj-mine" : ""}` }, el("span", { class: "aiwj-label" }, o.label + (o.id === mine ? " ✓" : "")), el("div", { class: "aiwj-bar" }, bar), el("span", { class: "aiwj-n" }, String(n))));
+      part.append(el("div", { class: `aiwj-row${o.id === mine ? " aiwj-mine" : ""}` }, el("span", { class: "aiwj-label" }, o.label + (o.id === mine ? " ✓" : "")), el("div", { class: "aiwj-bar" }, bar), el("span", { class: "aiwj-n" }, String(n))));
     }
-    box.append(el("p", { class: "aiwj-small" }, `${total} vote${total === 1 ? "" : "s"} so far${poll.open ? "" : " · closed"}. ${note}`));
+    part.append(el("p", { class: "aiwj-small" }, `${total} vote${total === 1 ? "" : "s"} so far${poll.open ? "" : " · closed"}.`));
+    return part;
   }
 
-  function ballot(box, poll, api) {
-    box.replaceChildren(el("h4", {}, poll.question));
-    const opts = el("div", { class: "aiwj-opts" });
-    for (const o of poll.options) {
-      const b = el("button", { type: "button" }, o.label);
-      b.addEventListener("click", async () => {
-        opts.querySelectorAll("button").forEach((x) => (x.disabled = true));
+  function results(box, polls) {
+    box.replaceChildren(...polls.map((p) => bars(p, localStorage.getItem(key(p.id)))), el("p", { class: "aiwj-small" }, note));
+  }
+
+  function ballot(box, polls, api) {
+    const todo = polls.filter((p) => p.open && !localStorage.getItem(key(p.id)));
+    const picks = new Map();
+    const send = el("button", { type: "button", class: "aiwj-send", disabled: "" }, todo.length > 1 ? "Send my answers" : "Send");
+    const status = el("p", { class: "aiwj-small" }, todo.length > 1 ? `Answer all ${todo.length} to see the results.` : note);
+    const refresh = () => {
+      send.disabled = picks.size < todo.length;
+      if (todo.length > 1) status.textContent = picks.size < todo.length ? `${picks.size} of ${todo.length} answered. Answer all ${todo.length} to see the results.` : `All answered. ${note}`;
+    };
+    const parts = todo.map((p) => {
+      const opts = el("div", { class: "aiwj-opts", role: "group", "aria-label": p.question });
+      for (const o of p.options) {
+        const b = el("button", { type: "button", "aria-pressed": "false" }, o.label);
+        b.addEventListener("click", () => {
+          opts.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", "false"));
+          b.setAttribute("aria-pressed", "true");
+          picks.set(p.id, o.id);
+          refresh();
+        });
+        opts.append(b);
+      }
+      return el("div", { class: "aiwj-q" }, el("h4", {}, p.question), opts);
+    });
+    send.addEventListener("click", async () => {
+      send.disabled = true;
+      box.querySelectorAll(".aiwj-opts button").forEach((x) => (x.disabled = true));
+      const failed = [];
+      for (const [id, option] of picks) {
         try {
-          const r = await fetch(`${api}/polls/${encodeURIComponent(poll.id)}/vote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ option: o.id }), credentials: "omit" });
+          const r = await fetch(`${api}/polls/${encodeURIComponent(id)}/vote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ option }), credentials: "omit" });
           const body = await r.json();
           if (!r.ok) throw new Error(body.message || r.status);
-          localStorage.setItem(key(poll.id), o.id);
-          results(box, body, o.id);
+          localStorage.setItem(key(id), option);
+          picks.delete(id);
         } catch (e) {
-          box.append(el("p", { class: "aiwj-small" }, `That didn't go through (${e.message}). Try again in a moment.`));
-          opts.querySelectorAll("button").forEach((x) => (x.disabled = false));
+          failed.push(e.message);
         }
-      });
-      opts.append(b);
-    }
-    box.append(opts, el("p", { class: "aiwj-small" }, note));
+      }
+      if (failed.length) {
+        status.textContent = `Some answers didn't go through (${failed[0]}). Press Send again in a moment.`;
+        box.querySelectorAll(".aiwj-opts button").forEach((x) => (x.disabled = false));
+        send.disabled = false;
+        return;
+      }
+      mount(box);
+    });
+    box.replaceChildren(...parts, el("div", { class: "aiwj-actions" }, send), status);
   }
 
   async function mount(box) {
-    const id = box.dataset.poll, api = box.dataset.api?.replace(/\/$/, "");
-    box.replaceChildren(el("p", { class: "aiwj-small" }, "Loading the poll…"));
+    const ids = box.dataset.poll.split(",").map((s) => s.trim()).filter(Boolean), api = box.dataset.api?.replace(/\/$/, "");
+    if (!box.childElementCount) box.replaceChildren(el("p", { class: "aiwj-small" }, "Loading the poll…"));
     try {
-      const r = await fetch(`${api}/polls/${encodeURIComponent(id)}`, { credentials: "omit" });
-      const poll = await r.json();
-      if (!r.ok) throw new Error(poll.message || r.status);
-      const mine = localStorage.getItem(key(id));
-      mine || !poll.open ? results(box, poll, mine) : ballot(box, poll, api);
+      const polls = await Promise.all(
+        ids.map(async (id) => {
+          const r = await fetch(`${api}/polls/${encodeURIComponent(id)}`, { credentials: "omit" });
+          const poll = await r.json();
+          if (!r.ok) throw new Error(poll.message || r.status);
+          return poll;
+        }),
+      );
+      const done = polls.every((p) => !p.open || localStorage.getItem(key(p.id)));
+      done ? results(box, polls) : ballot(box, polls, api);
     } catch (e) {
       box.replaceChildren(el("p", { class: "aiwj-small" }, `The poll couldn't load (${e.message}).`));
     }
