@@ -35,7 +35,17 @@ export const londonDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZon
 const londonHour = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(d));
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const totalsOf = (polls: Poll[]) => Object.fromEntries(polls.map((p) => [p.id, { ...p.counts }]));
-const same = (a?: object, b?: object) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+// Compared by value, not by JSON text: Firestore returns a map's keys in a different order on each read,
+// so the same totals used to look "changed" and sent a "0 new votes" Telegram every hour (4 Dec).
+type Totals = Record<string, Record<string, number>>;
+const same = (a: Totals = {}, b: Totals = {}) => {
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const id of ids) {
+    const x = a[id] ?? {}, y = b[id] ?? {};
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if ((x[k] ?? 0) !== (y[k] ?? 0)) return false;
+  }
+  return true;
+};
 
 export const REMINDER = "Still to decide: what the poll keeps in Firestore, front end and back end.";
 

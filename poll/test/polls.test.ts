@@ -71,6 +71,14 @@ describe("watcher", () => {
     expect(tomorrow.email?.body).toContain("Yes 3 (+2)");
     expect(tomorrow.email?.html).toContain("+2");
   });
+  test("same totals in a different key order are not a change (Firestore map order varies per read)", () => {
+    const first = decide({}, [poll(1)], t("2026-12-03T05:00:00Z"));
+    const reordered: Poll = { ...poll(1), counts: { no: 0, yes: 1 } };
+    const later = decide({ ...first.state, designReviewed: true }, [reordered], t("2026-12-03T09:00:00Z"));
+    expect(later.telegramHtml).toBeUndefined();
+    const nextDay = decide({ ...first.state, designReviewed: true }, [reordered], t("2026-12-04T09:00:00Z"));
+    expect(nextDay.email).toBeUndefined();
+  });
   test("no change: nothing, except one daily reminder from 07:00 until reviewed", () => {
     const first = decide({}, [poll(1)], t("2026-12-03T05:00:00Z"));
     expect(decide(first.state, [poll(1)], t("2026-12-03T09:00:00Z")).telegramHtml).toBeUndefined(); // reminded today already
