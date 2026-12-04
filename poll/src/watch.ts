@@ -5,77 +5,70 @@
 // `decide` is pure (tested); RunWatch does the reading, sending and saving.
 import { Command, type Mediator } from "../vendor/mediator/src/index";
 import { ListPolls, type Poll } from "./polls";
+import { type Baseline, WriteResultsPage, renderEmail, renderTelegram, resultsView } from "./results-page";
 
 export interface WatchState {
   telegramTotals?: Record<string, Record<string, number>>;
   lastTelegramAt?: string;
   emailTotals?: Record<string, Record<string, number>>;
   lastEmailDay?: string;
+  lastEmailAt?: string;
   lastReminderDay?: string;
   designReviewed?: boolean;
+  /** What the results page measures "new" from: the totals as of the Telegram message before the latest one. */
+  pageSince?: Baseline;
 }
 export interface Outgoing {
   telegramHtml?: string;
-  email?: { subject: string; body: string };
+  email?: { subject: string; body: string; html: string };
+  /** The baseline the results page should show right now. */
+  pageSince: Baseline;
   state: WatchState;
+}
+export interface DecideOptions {
+  /** The results page on the tailnet, linked from Telegram and the email. */
+  url?: string;
 }
 
 const HOUR = 3600_000;
 export const londonDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
 const londonHour = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(d));
-const londonTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", weekday: "short" }).format(new Date(iso));
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-// Bold capitals, as Jay asked, except `commands`, which stay as typed (in code style) so they still work.
-const shout = (text: string) => `<b>${text.split("`").map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : esc(part.toUpperCase()))).join("")}</b>`;
 const totalsOf = (polls: Poll[]) => Object.fromEntries(polls.map((p) => [p.id, { ...p.counts }]));
 const same = (a?: object, b?: object) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
-const sum = (t?: Record<string, Record<string, number>>) => Object.values(t ?? {}).reduce((n, c) => n + Object.values(c).reduce((a, b) => a + b, 0), 0);
 
-const REMINDER = "Still waiting on you: decide what the poll keeps in Firestore, front end and back end. Back-end view: run `aiwj-poll backend`. When done: `aiwj-poll reviewed`.";
+export const REMINDER = "Still to decide: what the poll keeps in Firestore, front end and back end.";
 
-function lines(polls: Poll[], since?: Record<string, Record<string, number>>): string[] {
-  return polls.map((p) => {
-    const parts = p.options.map((o) => {
-      const n = p.counts[o.id] ?? 0;
-      const d = n - (since?.[p.id]?.[o.id] ?? 0);
-      return `${o.label} ${n}${d > 0 ? ` (+${d})` : ""}`;
-    });
-    return `${p.question}${p.open ? "" : " [closed]"}: ${parts.join(" · ")}`;
-  });
-}
-
-export function decide(state: WatchState, polls: Poll[], now: Date): Outgoing {
+export function decide(state: WatchState, polls: Poll[], now: Date, opts: DecideOptions = {}): Outgoing {
   const next: WatchState = { ...state };
   const totals = totalsOf(polls);
-  const out: Outgoing = { state: next };
-  const reminder = state.designReviewed ? [] : [REMINDER];
+  const reminder = state.designReviewed ? undefined : REMINDER;
+  const out: Outgoing = { state: next, pageSince: state.pageSince ?? { totals: state.telegramTotals, at: state.lastTelegramAt } };
 
   const telegramDue = !state.lastTelegramAt || now.getTime() - new Date(state.lastTelegramAt).getTime() >= HOUR - 5 * 60_000;
   if (!same(totals, state.telegramTotals) && telegramDue) {
-    const newVotes = sum(totals) - sum(state.telegramTotals);
-    const head = `AI with Jay polls: ${newVotes} new vote${newVotes === 1 ? "" : "s"}${state.lastTelegramAt ? ` since ${londonTime(state.lastTelegramAt)}` : ""}`;
-    out.telegramHtml = shout([head, ...lines(polls, state.telegramTotals), ...reminder].join("\n\n"));
+    const since: Baseline = { totals: state.telegramTotals, at: state.lastTelegramAt };
+    out.telegramHtml = renderTelegram(resultsView(polls, since, now), { url: opts.url, reminder });
+    out.pageSince = since;
+    next.pageSince = since;
     next.telegramTotals = totals;
     next.lastTelegramAt = now.toISOString();
-  } else if (!state.designReviewed && state.lastReminderDay !== londonDay(now) && londonHour(now) >= 7) {
-    out.telegramHtml = shout(REMINDER);
+  } else if (reminder && state.lastReminderDay !== londonDay(now) && londonHour(now) >= 7) {
+    out.telegramHtml = [
+      `<b>AI with Jay polls: one thing waiting on you</b>`,
+      esc(reminder),
+      `Look with <code>aiwj-poll backend</code>, then <code>aiwj-poll reviewed</code>.`,
+      ...(opts.url ? [`<a href="${esc(opts.url)}">Open the results</a>`] : []),
+    ].join("\n");
   }
-  if (out.telegramHtml && !state.designReviewed) next.lastReminderDay = londonDay(now);
+  if (out.telegramHtml && reminder) next.lastReminderDay = londonDay(now);
 
   if (!same(totals, state.emailTotals) && state.lastEmailDay !== londonDay(now)) {
-    const newVotes = sum(totals) - sum(state.emailTotals);
-    out.email = {
-      subject: `AI with Jay polls: ${newVotes} new vote${newVotes === 1 ? "" : "s"}`,
-      body: [
-        `Totals now (new since the last email in brackets):`,
-        ...lines(polls, state.emailTotals).map((l) => `- ${l}`),
-        ...(reminder.length ? ["", ...reminder] : []),
-        "",
-        "Sent by the aiwj-poll watcher on Yummy (launchd com.garkpit.aiwj-poll-watch, hourly).",
-      ].join("\n"),
-    };
+    const mail = renderEmail(resultsView(polls, { totals: state.emailTotals, at: state.lastEmailAt }, now), { url: opts.url, reminder });
+    out.email = { subject: mail.subject, body: mail.text, html: mail.html };
     next.emailTotals = totals;
     next.lastEmailDay = londonDay(now);
+    next.lastEmailAt = now.toISOString();
   }
   return out;
 }
@@ -84,10 +77,14 @@ export interface WatchPorts {
   loadState(): Promise<WatchState>;
   saveState(s: WatchState): Promise<void>;
   sendTelegram(html: string): Promise<void>;
-  sendEmail(subject: string, body: string): Promise<void>;
+  sendEmail(subject: string, body: string, html: string): Promise<void>;
+  /** The results page's tailnet address, if one is set up. */
+  resultsUrl?: string;
+  /** Called when the results page could not be written; the sends still go ahead. */
+  warn(line: string): void;
 }
 
-export class RunWatch extends Command<{ telegram: boolean; email: boolean }> {
+export class RunWatch extends Command<{ telegram: boolean; email: boolean; page?: string }> {
   constructor(readonly now: Date, readonly dryRun: boolean) {
     super();
   }
@@ -98,25 +95,34 @@ export function registerWatch(m: Mediator, ports: WatchPorts): void {
   m.register(RunWatch, {
     handle: async (c) => {
       const polls = await m.send(new ListPolls(false));
-      const out = decide(await ports.loadState(), polls, c.now);
+      const before = await ports.loadState();
+      const out = decide(before, polls, c.now, { url: ports.resultsUrl });
       if (c.dryRun) {
         if (out.telegramHtml) console.log(`telegram (dry run):\n${out.telegramHtml}`);
         if (out.email) console.log(`email (dry run): ${out.email.subject}\n${out.email.body}`);
         return { telegram: !!out.telegramHtml, email: !!out.email };
       }
+      // The page is rewritten every run (so its "counted" time stays honest) and before any message, so the
+      // link in the message opens the numbers the message talks about. A failed page never stops the sends.
+      let page: string | undefined;
+      try {
+        page = await m.send(new WriteResultsPage(out.pageSince, c.now, before.designReviewed ? undefined : REMINDER));
+      } catch (e) {
+        ports.warn(`results page not written: ${e instanceof Error ? e.message : e}`);
+      }
       // Save only after a send succeeds, so a failed send is retried next hour.
       const state = await ports.loadState();
       if (out.telegramHtml) {
         await ports.sendTelegram(out.telegramHtml);
-        Object.assign(state, { telegramTotals: out.state.telegramTotals, lastTelegramAt: out.state.lastTelegramAt, lastReminderDay: out.state.lastReminderDay });
+        Object.assign(state, { telegramTotals: out.state.telegramTotals, lastTelegramAt: out.state.lastTelegramAt, lastReminderDay: out.state.lastReminderDay, pageSince: out.state.pageSince });
         await ports.saveState(state);
       }
       if (out.email) {
-        await ports.sendEmail(out.email.subject, out.email.body);
-        Object.assign(state, { emailTotals: out.state.emailTotals, lastEmailDay: out.state.lastEmailDay });
+        await ports.sendEmail(out.email.subject, out.email.body, out.email.html);
+        Object.assign(state, { emailTotals: out.state.emailTotals, lastEmailDay: out.state.lastEmailDay, lastEmailAt: out.state.lastEmailAt });
         await ports.saveState(state);
       }
-      return { telegram: !!out.telegramHtml, email: !!out.email };
+      return { telegram: !!out.telegramHtml, email: !!out.email, page };
     },
   });
   m.register(MarkDesignReviewed, {

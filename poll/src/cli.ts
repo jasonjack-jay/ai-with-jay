@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { Firestore, configFromEnv } from "./firestore";
 import { CreatePoll, GetBackendView, ListPolls, PollError, SetPollOpen, firestoreStore, pollMediator, type Poll } from "./polls";
-import { MarkDesignReviewed, RunWatch, registerWatch, type WatchState } from "./watch";
+import { REMINDER, MarkDesignReviewed, RunWatch, registerWatch, type WatchState } from "./watch";
+import { WriteResultsPage, registerResults, resultsTargetFromEnv } from "./results-page";
 
 const HOME = process.env.HOME ?? "";
 const STATE_DIR = join(HOME, ".local/state/aiwj-poll");
@@ -44,6 +45,7 @@ const COMMANDS: Cmd[] = [
   { name: "close", usage: "aiwj-poll close <id>", about: "Stop taking votes on a poll", example: "aiwj-poll close ai-code-2026-12-04" },
   { name: "open", usage: "aiwj-poll open <id>", about: "Take votes on a poll again", example: "aiwj-poll open ai-code-2026-12-04" },
   { name: "backend", usage: "aiwj-poll backend [--json]", about: "Write and open the back-end view: what Firestore holds, exactly", flags: [["--json", "print the raw documents instead"]], example: "aiwj-poll backend" },
+  { name: "page", usage: "aiwj-poll page", about: "Rewrite the results page now and print where it is (the watcher does this hourly)", example: "aiwj-poll page" },
   { name: "watch", usage: "aiwj-poll watch [--dry-run]", about: "Check for new votes; send Telegram (hourly at most) and email (daily at most)", flags: [["--dry-run", "print what would be sent, send nothing"]], example: "aiwj-poll watch --dry-run" },
   { name: "reviewed", usage: "aiwj-poll reviewed", about: "Say you have looked at what the poll stores; stops the reminder", example: "aiwj-poll reviewed" },
   { name: "help", usage: "aiwj-poll help [command]", about: "Show help for every command, or one", example: "aiwj-poll help create" },
@@ -72,11 +74,11 @@ async function sendTelegram(html: string) {
   const p = Bun.spawn(["bun", tool, "--type", "plain", "--html", html], { stdout: "pipe", stderr: "pipe" });
   if ((await p.exited) !== 0) throw new Error(`Telegram send failed: ${await new Response(p.stderr).text()}`);
 }
-async function sendEmail(subject: string, body: string) {
+async function sendEmail(subject: string, body: string, html: string) {
   const to = process.env.POLL_EMAIL_TO;
   if (!to) throw new Error("POLL_EMAIL_TO is not set in poll/.env");
   const gws = join(HOME, ".claude/skills/_GOOGLEWORKSPACE/Tools/GoogleWorkspace.sh");
-  const p = Bun.spawn([gws, "gws", "gmail", "+send", "--to", to, "--subject", subject, "--body", body], { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([gws, "gws", "gmail", "+send", "--to", to, "--subject", subject, "--body", html || body, ...(html ? ["--html"] : [])], { stdout: "pipe", stderr: "pipe" });
   if ((await p.exited) !== 0) throw new Error(`email send failed: ${await new Response(p.stderr).text()}`);
 }
 const ports = {
@@ -87,6 +89,10 @@ const ports = {
   },
   sendTelegram,
   sendEmail,
+  get resultsUrl() {
+    return process.env.POLL_RESULTS_URL || undefined;
+  },
+  warn: (line: string) => console.error(line),
 };
 
 async function main(argv: string[]): Promise<number> {
@@ -106,7 +112,7 @@ async function main(argv: string[]): Promise<number> {
   if (badFlag) return console.error(`unknown flag ${badFlag} for ${cmd}.\n\n${help(cmd)}`), 2;
 
   await loadEnv();
-  const m = pollMediator(firestoreStore(new Firestore(configFromEnv())), (mm) => registerWatch(mm, ports), (line, err) => {
+  const m = pollMediator(firestoreStore(new Firestore(configFromEnv())), (mm) => (registerWatch(mm, ports), registerResults(mm, resultsTargetFromEnv(HOME))), (line, err) => {
     if (err !== undefined || process.env.POLL_VERBOSE) console.error(line, err ?? "");
   });
   switch (cmd) {
@@ -139,6 +145,13 @@ async function main(argv: string[]): Promise<number> {
       const path = await writeBackendPage(docs, await ports.loadState(), join(STATE_DIR, "backend.html"));
       console.log(path);
       if (process.stdout.isTTY) Bun.spawn(["open", path]);
+      return 0;
+    }
+    case "page": {
+      const state = await ports.loadState();
+      const path = await m.send(new WriteResultsPage(state.pageSince ?? { totals: state.telegramTotals, at: state.lastTelegramAt }, new Date(), state.designReviewed ? undefined : REMINDER));
+      console.log(path);
+      if (process.env.POLL_RESULTS_URL) console.log(process.env.POLL_RESULTS_URL);
       return 0;
     }
     case "watch": {
