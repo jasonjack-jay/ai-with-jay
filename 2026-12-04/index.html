@@ -985,6 +985,8 @@ html.pk-settled [data-motion], html.pk-settled [data-motion] *, html.pk-settled 
 .item blockquote { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 0 12px 12px 0; font-style: italic; }
 .item blockquote strong { font-style: normal; }
 .masthead .lede { max-width: 60ch; }
+.masthead-top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+.masthead-top .kicker { margin: 0; }
 html[data-mood="dark"] .masthead > .wrap::before, html[data-mood="dark"] .masthead > .wrap::after { display: none; }
 @page { size: A4; margin: 12mm; }
 @media print {
@@ -1001,7 +1003,7 @@ html[data-mood="dark"] .masthead > .wrap::before, html[data-mood="dark"] .masthe
 }
 </style></head>
 <body>
-<header class="masthead"><div class="wrap"><p class="kicker">Weekly Team Comms · Product Development</p><h1 class="display">AI with Jay, 4 December 2026</h1><p class="lede">The long version of this week's AI section in the Weekly Team Comms. Late entry at the bottom, probably the most entertaining thing this week. The internet decides AI has broken RSA.</p></div></header>
+<header class="masthead"><div class="wrap"><div class="masthead-top"><p class="kicker">Weekly Team Comms · Product Development</p><button type="button" data-theme-toggle></button></div><h1 class="display">AI with Jay, 4 December 2026</h1><p class="lede">The long version of this week's AI section in the Weekly Team Comms. Late entry at the bottom, probably the most entertaining thing this week. The internet decides AI has broken RSA.</p></div></header>
 <main><section><div class="wrap"><h2 id="on-the-edge" class="section-head">On the edge</h2>
 <article class="panel item"><h3 id="claude-proves-vp-vnp-and-no-human-has-checked-it">Claude proves VP ≠ VNP, and no human has checked it</h3>
 <p>On 23 Nov Anthropic posted <a href="https://github.com/anthropics/formal-math/tree/main/vp-vnp">a paper and a Lean proof</a> that VP ≠ VNP over every field. VP and VNP are the algebraic versions of P and NP: they ask whether some polynomials need far bigger circuits to compute than others. The result does not settle P vs NP. An internal research Claude found it, Claude wrote both the paper and the Lean proof, and in Anthropic’s words “no human mathematician has checked the proof”. Two independent Lean checkers accept the proof, but no machine can check that the Lean statement says what the paper claims. Two days later the complexity theorist Scott Aaronson <a href="https://simonwillison.net/2026/Nov/25/scott-aaronson/">wrote</a> that we are getting “a whole new continent of mathematical truth”.</p>
